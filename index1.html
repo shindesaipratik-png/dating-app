@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22><text y=%2214%22 font-size=%2216%22>!</text></svg>" />
   <title>Complaint & Feedback Management</title>
   <script src="https://cdn.tailwindcss.com"></script>
 </head>
@@ -159,7 +160,7 @@
       <section class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
         <div class="p-5 border-b border-slate-200">
           <h2 class="text-base font-semibold text-slate-900">Admin Complaint Management</h2>
-          <p class="text-xs text-slate-500 mt-0.5">Update ticket status directly and persist changes in MongoDB.</p>
+          <p class="text-xs text-slate-500 mt-0.5">Update ticket status directly and save changes in this browser.</p>
         </div>
 
         <div id="adminAlert" class="hidden mx-5 mt-4 rounded-lg px-3.5 py-2.5 text-sm border" role="alert"></div>
@@ -273,80 +274,98 @@
       return '<span class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200">Open</span>';
     }
 
-    async function loadMeta() {
-      const res = await fetch('/api/meta');
-      const data = await res.json();
+    const COMPLAINTS_STORAGE_KEY = 'campus-complaints';
 
-      categorySelect.innerHTML = data.categories
+    function getComplaints() {
+      try {
+        const stored = JSON.parse(localStorage.getItem(COMPLAINTS_STORAGE_KEY) || '[]');
+        return Array.isArray(stored) ? stored : [];
+      } catch {
+        return [];
+      }
+    }
+
+    function saveComplaints(complaints) {
+      localStorage.setItem(COMPLAINTS_STORAGE_KEY, JSON.stringify(complaints));
+    }
+
+    function getComplaintCounts(complaints) {
+      return {
+        All: complaints.length,
+        Open: complaints.filter((item) => item.status === 'Open').length,
+        'In Progress': complaints.filter((item) => item.status === 'In Progress').length,
+        Resolved: complaints.filter((item) => item.status === 'Resolved').length,
+      };
+    }
+
+    function loadMeta() {
+      const categories = ['Infrastructure', 'Academics', 'Hostel', 'Transport', 'Canteen', 'Other'];
+      const priorities = ['Low', 'Medium', 'High'];
+
+      categorySelect.innerHTML = categories
         .map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`)
         .join('');
 
-      prioritySelect.innerHTML = data.priorities
+      prioritySelect.innerHTML = priorities
         .map((p) => `<option value="${escapeHtml(p)}" ${p === 'Medium' ? 'selected' : ''}>${escapeHtml(p)}</option>`)
         .join('');
     }
 
-    async function loadRecentTickets() {
-      try {
-        const res = await fetch('/api/complaints');
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Failed to load tickets.');
+    function loadRecentTickets() {
+      const complaints = getComplaints();
+      const counts = getComplaintCounts(complaints);
 
-        recentCountLabel.textContent = `${data.complaints.length} ticket(s)`;
-        openCountBadge.textContent = data.counts.Open;
+      recentCountLabel.textContent = `${complaints.length} ticket(s)`;
+      openCountBadge.textContent = counts.Open;
 
-        if (data.complaints.length === 0) {
-          recentTicketsList.innerHTML = '<p class="p-6 text-center text-slate-500">No tickets submitted yet.</p>';
-          return;
-        }
-
-        recentTicketsList.innerHTML = data.complaints
-          .slice(0, 6)
-          .map((item) => `
-            <div class="p-4 space-y-1.5">
-              <div class="flex items-center justify-between gap-2">
-                <span class="text-xs font-bold text-indigo-700">${escapeHtml(item.ticketCode)} &bull; ${escapeHtml(item.category)}</span>
-                <div class="flex items-center gap-1.5">
-                  ${priorityBadgeHtml(item.priority)}
-                  ${statusBadgeHtml(item.status)}
-                </div>
-              </div>
-              <p class="font-semibold text-slate-900">${escapeHtml(item.subject)}</p>
-              <p class="text-xs text-slate-600">${escapeHtml(item.description)}</p>
-              <p class="text-xs text-slate-400">Submitted by ${escapeHtml(item.reporterName)}</p>
-            </div>
-          `)
-          .join('');
-      } catch (err) {
-        showBanner(submitAlert, err.message, 'error');
+      if (complaints.length === 0) {
+        recentTicketsList.innerHTML = '<p class="p-6 text-center text-slate-500">No tickets submitted yet.</p>';
+        return;
       }
+
+      recentTicketsList.innerHTML = complaints
+        .slice(0, 6)
+        .map((item) => `
+          <div class="p-4 space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-bold text-indigo-700">${escapeHtml(item.ticketCode)} &bull; ${escapeHtml(item.category)}</span>
+              <div class="flex items-center gap-1.5">
+                ${priorityBadgeHtml(item.priority)}
+                ${statusBadgeHtml(item.status)}
+              </div>
+            </div>
+            <p class="font-semibold text-slate-900">${escapeHtml(item.subject)}</p>
+            <p class="text-xs text-slate-600">${escapeHtml(item.description)}</p>
+            <p class="text-xs text-slate-400">Submitted by ${escapeHtml(item.reporterName)}</p>
+          </div>
+        `)
+        .join('');
     }
 
-    async function loadAdminComplaints() {
-      try {
-        hideBanner(adminAlert);
-        const query = statusFilter === 'All' ? '' : `?status=${encodeURIComponent(statusFilter)}`;
-        const res = await fetch(`/api/complaints${query}`);
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Failed to load complaints.');
+    function loadAdminComplaints() {
+      hideBanner(adminAlert);
+      const allComplaints = getComplaints();
+      const complaints = statusFilter === 'All'
+        ? allComplaints
+        : allComplaints.filter((item) => item.status === statusFilter);
+      const counts = getComplaintCounts(allComplaints);
 
-        const { complaints, counts } = data;
-        openCountBadge.textContent = counts.Open;
-        countAll.textContent = counts.All;
-        countOpen.textContent = counts.Open;
-        countInProgress.textContent = counts['In Progress'];
-        countResolved.textContent = counts.Resolved;
-        adminSummary.textContent = `Showing ${complaints.length} complaint(s)`;
+      openCountBadge.textContent = counts.Open;
+      countAll.textContent = counts.All;
+      countOpen.textContent = counts.Open;
+      countInProgress.textContent = counts['In Progress'];
+      countResolved.textContent = counts.Resolved;
+      adminSummary.textContent = `Showing ${complaints.length} complaint(s)`;
 
-        if (complaints.length === 0) {
-          adminTableBody.innerHTML = '';
-          adminEmpty.classList.remove('hidden');
-          return;
-        }
+      if (complaints.length === 0) {
+        adminTableBody.innerHTML = '';
+        adminEmpty.classList.remove('hidden');
+        return;
+      }
 
-        adminEmpty.classList.add('hidden');
-        adminTableBody.innerHTML = complaints
-          .map((item) => `
+      adminEmpty.classList.add('hidden');
+      adminTableBody.innerHTML = complaints
+        .map((item) => `
             <tr class="hover:bg-slate-50">
               <td class="px-4 py-3 font-bold text-indigo-700 whitespace-nowrap">${escapeHtml(item.ticketCode)}</td>
               <td class="px-4 py-3 whitespace-nowrap">
@@ -374,11 +393,8 @@
                 </select>
               </td>
             </tr>
-          `)
-          .join('');
-      } catch (err) {
-        showBanner(adminAlert, err.message, 'error');
-      }
+        `)
+        .join('');
     }
 
     tabSubmit.addEventListener('click', () => switchView('submit'));
@@ -413,20 +429,24 @@
       submitComplaintBtn.disabled = true;
 
       try {
-        const res = await fetch('/api/complaints', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Failed to submit complaint.');
+        const complaints = getComplaints();
+        const nextNumber = complaints.length + 1;
+        const complaint = {
+          _id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
+          ticketCode: `TKT-${String(nextNumber).padStart(4, '0')}`,
+          status: 'Open',
+          ...payload,
+        };
+
+        saveComplaints([complaint, ...complaints]);
 
         complaintForm.reset();
         prioritySelect.value = 'Medium';
-        showBanner(submitAlert, `Ticket ${data.ticketCode} submitted with status Open.`, 'success');
-        await Promise.all([loadRecentTickets(), loadAdminComplaints()]);
+        showBanner(submitAlert, `Ticket ${complaint.ticketCode} submitted with status Open.`, 'success');
+        loadRecentTickets();
+        loadAdminComplaints();
       } catch (err) {
-        showBanner(submitAlert, err.message, 'error');
+        showBanner(submitAlert, 'Could not save the complaint in this browser.', 'error');
       } finally {
         submitComplaintBtn.disabled = false;
       }
@@ -452,24 +472,25 @@
 
       hideBanner(adminAlert);
       try {
-        const res = await fetch(`/api/complaints/${encodeURIComponent(select.dataset.statusId)}/status`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ status: select.value }),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Failed to update status.');
+        const complaints = getComplaints();
+        const complaint = complaints.find((item) => item._id === select.dataset.statusId);
+        if (!complaint) throw new Error('Ticket not found.');
 
-        showBanner(adminAlert, `Ticket ${data.ticketCode} updated to "${data.status}".`, 'success');
-        await Promise.all([loadAdminComplaints(), loadRecentTickets()]);
+        complaint.status = select.value;
+        saveComplaints(complaints);
+
+        showBanner(adminAlert, `Ticket ${complaint.ticketCode} updated to "${complaint.status}".`, 'success');
+        loadAdminComplaints();
+        loadRecentTickets();
       } catch (err) {
         showBanner(adminAlert, err.message, 'error');
       }
     });
 
-    async function init() {
-      await loadMeta();
-      await Promise.all([loadRecentTickets(), loadAdminComplaints()]);
+    function init() {
+      loadMeta();
+      loadRecentTickets();
+      loadAdminComplaints();
     }
 
     init();
